@@ -46,7 +46,16 @@ class ClimaTest {
         assertEquals(-61, topeMasFrio(IntArray(49) { px(255, 0, 0) }))                // tormenta
         assertEquals(-75, topeMasFrio(IntArray(49) { if (it < 10) px(77, 0, 0) else px(120, 120, 120) })) // núcleo gris con anillo rojo
         assertEquals(null, topeMasFrio(IntArray(49) { px(0, 128, 185) }))             // nube media, -24 °C
-        assertEquals("Tormenta fuerte encima", textoSatelite(-75))
+        assertEquals("Tormenta fuerte encima", textoSatelite(Observacion("", -75)))
+        // Cuadro de 17×17 (~2,44 km por píxel): tope de -61 °C seis filas al norte del centro, nube tibia en el resto.
+        val borde = IntArray(289) { if (it / 17 <= 2) px(255, 0, 0) else px(0, 128, 185) }
+        assertEquals(15 to "norte", tormentaCerca(borde))
+        assertEquals(null, tormentaCerca(IntArray(289) { if (it == 0) px(255, 0, 0) else px(170, 170, 170) })) // esquina: a más de 20 km
+        assertEquals("Tormenta a 15 km al norte", textoSatelite(Observacion("", null, 15, "norte")))
+        assertEquals("Sin nubes de lluvia cerca", textoSatelite(Observacion("", null)))
+        assertEquals(14 to 0.7, leerRealEarth("""{"glmgroupdensity":["14"],"NOAA-ERR":["0.7 mm\/h"]}"""))
+        assertEquals(null to 0.0, leerRealEarth("""{"glmgroupdensity":["No value"],"NOAA-ERR":["0 mm\/h"]}"""))
+        assertEquals("Tormenta eléctrica encima (rayos)", textoSatelite(Observacion("", null, rayos = 14, lluvia = 0.0)))
         assertEquals("Lluvia ligera · 2,0 mm/h", lluviaAhora(0.5)?.replace('.', ','))
         assertEquals(null, lluviaAhora(0.0))
     }
@@ -54,8 +63,11 @@ class ClimaTest {
     @Test fun titulares() {
         fun c(vararg mm: Double) = mm.mapIndexed { i, v -> Cuarto("2026-11-25T20:%02d".format(i * 15 % 60), v, 20) }
         assertEquals("😎 Sin lluvia en las próximas 2 horas", titular(c(0.0, 0.0), null))
-        assertTrue(titular(c(0.0, 0.0), -70).startsWith("⛈️"))
-        assertEquals("☔ Lluvia hasta las 20:30", titular(c(0.5, 0.5, 0.0), -70))
+        assertTrue(titular(c(0.0, 0.0), Observacion("", -70)).startsWith("⛈️"))
+        assertEquals("⛈️ Tormenta a 15 km al norte: puede llover en cualquier momento", titular(c(0.0, 0.0), Observacion("", null, 15, "norte")))
+        assertTrue(titular(c(0.0, 0.0), Observacion("", null, rayos = 2)).startsWith("⛈️ Tormenta eléctrica encima"))
+        assertTrue(titular(c(0.0, 0.0), Observacion("", null, lluvia = 3.0)).startsWith("☔ Llueve sobre ti"))
+        assertEquals("☔ Lluvia hasta las 20:30", titular(c(0.5, 0.5, 0.0), Observacion("", -70)))
         assertEquals("☂️ Lluvia desde las 20:15: lleva paraguas", titular(c(0.0, 0.5), null))
     }
 

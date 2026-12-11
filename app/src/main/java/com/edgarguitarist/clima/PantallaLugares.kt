@@ -98,10 +98,10 @@ fun TarjetaLugares(filas: List<FilaLugar>, sel: String?, elegir: (String?) -> Un
                     Text(f.nombre, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     val estado = when {
                         f.datos == null -> "Cargando…"
-                        (f.sat?.temp ?: 0) <= -52 -> "🛰️ Tormenta encima"
+                        f.sat?.tormenta == true -> "🛰️ " + textoSatelite(f.sat)
                         else -> lluviaAhora(a!!.lluvia) ?: resumenLluvia(f.datos.cuartos.take(4)).replace("las próximas 2 horas", "la próxima hora")
                     }
-                    Text(estado, color = if ((f.sat?.temp ?: 0) <= -52) Color(0xFFFCA5A5) else Celeste, fontSize = 12.sp)
+                    Text(estado, color = if (f.sat?.tormenta == true) Color(0xFFFCA5A5) else Celeste, fontSize = 12.sp)
                 }
                 if (a != null) {
                     Column(horizontalAlignment = Alignment.End) {

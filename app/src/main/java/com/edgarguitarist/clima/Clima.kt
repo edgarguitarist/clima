@@ -171,11 +171,14 @@ private val CODIGOS = mapOf(
 )
 
 /** Una frase arriba de todo que responde «¿necesito paraguas?», con el satélite si ve una tormenta encima. */
-fun titular(cuartos: List<Cuarto>, topeSatelite: Int?, desmentido: Boolean = false): String {
+fun titular(cuartos: List<Cuarto>, sat: Observacion?, desmentido: Boolean = false): String {
+    val topeSatelite = sat?.temp
     val lloviendo = cuartos.firstOrNull()?.let { it.lluvia >= 0.1 } == true
     val viene = cuartos.any { it.lluvia >= 0.1 }
     return when {
+        !lloviendo && (sat?.lluvia ?: 0.0) >= LLUVIA_MIN -> "☔ Llueve sobre ti según el satélite (≈ %.1f mm/h)".format(sat!!.lluvia)
         !lloviendo && topeSatelite != null && topeSatelite <= -52 -> "⛈️ El satélite ve una tormenta encima: puede llover en cualquier momento"
+        !lloviendo && sat?.tormenta == true -> "⛈️ ${textoSatelite(sat)}: puede llover en cualquier momento"
         lloviendo -> "☔ " + resumenLluvia(cuartos)
         // La estación ya desmintió la llovizna de ahora y el satélite no ve nubes de lluvia: lo que sigue es el mismo modelo.
         viene && desmentido && topeSatelite == null -> "🌂 Ahora no llueve; el modelo da " + resumenLluvia(cuartos).replaceFirstChar { it.lowercase() }

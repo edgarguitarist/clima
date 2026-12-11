@@ -19,7 +19,9 @@ App de Android (Kotlin + Jetpack Compose, mismo stack que Lince) con el clima de
 
 - **Lo que pasa ahora, no solo el modelo**: la intensidad de la lluvia del último cuarto de hora en mm/h (ligera,
   moderada, fuerte) y lo que ve el satélite infrarrojo justo encima tuyo («Tormenta fuerte encima», con su hora).
-  El modelo puede no ver una tormenta que ya está sobre ti; el satélite sí.
+  El modelo puede no ver una tormenta que ya está sobre ti; el satélite sí. También busca la tormenta más cercana
+  hasta 20 km («Tormenta a 12 km al norte»), porque bajo el borde de una tormenta ya llueve, y eso entra en el
+  titular y en el aviso de lluvia.
 - **Se coteja con la estación del aeropuerto** (METAR, cada hora, aviationweather.gov) si hay una a menos de 20 km:
   los modelos dan llovizna en Guayaquil mucho más de lo que llueve, así que si la estación no ve lluvia, el «ahora»
   pasa a lo que ella reporta (con nota de lo que daba el modelo), y al revés si llueve y el modelo no lo ve. La
@@ -61,6 +63,7 @@ Al abrir, avisa si hay una versión nueva en los [releases](https://github.com/e
 | Pronóstico | [Open-Meteo](https://open-meteo.com): elige el mejor modelo para cada punto (ECMWF, GFS, ICON…) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
 | Lluvia por satélite y nubes | NASA GIBS (IMERG y GOES-East GeoColor) |
+| Rayos y lluvia estimada sobre tu punto | [RealEarth](https://realearth.ssec.wisc.edu) (Univ. de Wisconsin): GLM de GOES-East y Enterprise Rain Rate de NOAA |
 | Mapa base | Esri World Dark Gray (CARTO empezó a pedir API key) |
 | Nombre del lugar | `Geocoder` de Android |
 

@@ -4,16 +4,28 @@ import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlin.math.tan
 
 // Observación real sobre tu ubicación: el pronóstico es un modelo y puede no ver una tormenta que ya está
 // encima. El infrarrojo de GOES-East (cada 10 min, ~30 min de retraso) dice qué tan fríos están los topes de
 // las nubes: bajo -38 °C casi siempre llueve, y cuanto más frío, más fuerte (es lo mismo que pinta el mapa).
+// La lluvia cae también bajo el borde de la tormenta: el 10-dic-2026 llovía en Durán con los topes de -52 °C a
+// 12-15 km y solo nube tibia encima. Por eso además de lo que hay encima se busca la tormenta más cercana.
 
-data class Observacion(val hora: String, val temp: Int?) // temp del tope más frío cerca; null si no hay nube fría
+/** temp: tope más frío encima (null si no hay nube fría). tormentaKm y rumbo: la tormenta más cercana, si hay una a menos de 20 km. */
+/** rayos: los que cuenta el GLM en tu celda (~8 km). lluvia: mm/h que estima NOAA sobre tu punto. Null si no se pudo consultar. */
+data class Observacion(
+    val hora: String, val temp: Int?, val tormentaKm: Int? = null, val rumbo: String = "",
+    val rayos: Int? = null, val lluvia: Double? = null,
+) {
+    val tormenta get() = (temp ?: 0) <= -52 || tormentaKm != null || (rayos ?: 0) > 0
+}
 
 // Colores de la paleta de GIBS para la banda 13 (r, g, b, °C). Los grises se resuelven aparte.
 private val PALETA = intArrayOf(
@@ -60,37 +72,97 @@ fun topeMasFrio(argb: IntArray): Int? {
     return frio?.takeIf { it <= -38 }
 }
 
-fun textoSatelite(t: Int?): String = when {
-    t == null -> "Sin nubes de lluvia encima"
-    t <= -66 -> "Tormenta fuerte encima"
-    t <= -52 -> "Tormenta encima"
-    else -> "Nubes de lluvia encima"
+private const val RADIO = 8 // píxeles de ~2,44 km: se busca hasta ~20 km
+private const val LADO = 2 * RADIO + 1
+private val RUMBOS = listOf("norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste")
+
+/** La tormenta (tope de -52 °C o menos) más cercana al centro de un cuadro de LADO×LADO: km y rumbo, o null. Pura. */
+fun tormentaCerca(argb: IntArray): Pair<Int, String>? {
+    var mejor = Double.MAX_VALUE
+    var rumbo = ""
+    for (i in argb.indices) {
+        val p = argb[i]
+        if ((p ushr 24) < 10) continue
+        val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+        // Los grises son ambiguos (ver topeMasFrio): un núcleo gris siempre trae su anillo de color, que cuenta.
+        if (maxOf(r, g, b) - minOf(r, g, b) < 20 || (tempDeColor(r, g, b) ?: 0) > -52) continue
+        val dx = i % LADO - RADIO; val dy = i / LADO - RADIO
+        val d = hypot(dx.toDouble(), dy.toDouble())
+        if (d < mejor) {
+            mejor = d
+            rumbo = RUMBOS[((atan2(dx.toDouble(), -dy.toDouble()) * 180 / PI + 360) / 45).roundToInt() % 8]
+        }
+    }
+    return if (mejor > RADIO) null else (mejor * 2.44).roundToInt() to rumbo
 }
 
-/** Bloqueante: llamar desde Dispatchers.IO. Null si no se pudo consultar. */
-fun observarSatelite(lat: Double, lon: Double): Observacion? = runCatching {
+fun textoSatelite(o: Observacion): String {
+    val t = o.temp
+    return when {
+        t != null && t <= -66 -> "Tormenta fuerte encima"
+        (o.rayos ?: 0) > 0 -> "Tormenta eléctrica encima (rayos)"
+        t != null && t <= -52 -> "Tormenta encima"
+        o.tormentaKm != null -> "Tormenta a ${o.tormentaKm} km al ${o.rumbo}"
+        t != null -> "Nubes de lluvia encima"
+        else -> "Sin nubes de lluvia cerca"
+    } + (o.lluvia?.takeIf { it >= LLUVIA_MIN }?.let { " · NOAA estima %.1f mm/h".format(it) } ?: "")
+}
+
+// Segunda opinión, de otros sensores y sin key (RealEarth, Universidad de Wisconsin): los rayos que ve el GLM de
+// GOES-East (cada minuto, ~5 min de retraso) y la lluvia que estima NOAA (Enterprise Rain Rate, cada 10 min).
+// El 10-dic-2026 el GLM marcó rayos sobre Durán a las 23:00 y sostenidos desde las 23:30; la lluvia empezó ~23:15.
+const val LLUVIA_MIN = 0.5 // mm/h: por debajo, la estimación es ruido
+
+/** (rayos, mm/h) de la respuesta de /api/data, p. ej. {"glmgroupdensity":["14"],"NOAA-ERR":["0.7 mm/h"]}; null donde dice «No value». Pura. */
+fun leerRealEarth(json: String): Pair<Int?, Double?> {
+    val j = org.json.JSONObject(json)
+    fun v(k: String) = j.optJSONArray(k)?.optString(0)?.substringBefore(' ')?.toDoubleOrNull()
+    return v("glmgroupdensity")?.roundToInt() to v("NOAA-ERR")
+}
+
+/** Bloqueante: llamar desde Dispatchers.IO. Infrarrojo más rayos y lluvia estimada; null si nada respondió. */
+fun observarSatelite(lat: Double, lon: Double): Observacion? {
+    val ir = observarInfrarrojo(lat, lon)
+    val (rayos, lluvia) = runCatching {
+        val c = URL("https://realearth.ssec.wisc.edu/api/data?products=glmgroupdensity,NOAA-ERR&lat=$lat&lon=$lon").openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 10_000
+        try { leerRealEarth(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
+    }.getOrNull() ?: return ir
+    if (ir == null && rayos == null && lluvia == null) return null
+    return (ir ?: Observacion("", null)).copy(rayos = rayos, lluvia = lluvia)
+}
+
+private fun observarInfrarrojo(lat: Double, lon: Double): Observacion? = runCatching {
     val n = 64 // zoom 6: ~2,4 km por píxel, la resolución nativa del infrarrojo
     val xf = (lon + 180) / 360 * n
     val la = lat * PI / 180
     val yf = (1 - ln(tan(la) + 1 / cos(la)) / PI) / 2 * n
     val tx = floor(xf).toInt(); val ty = floor(yf).toInt()
-    val c = URL("https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/default/" +
-        "GoogleMapsCompatible_Level6/6/$ty/$tx.png").openConnection() as HttpURLConnection
-    c.connectTimeout = 10_000
-    c.readTimeout = 15_000
-    try {
-        if (c.responseCode != 200) return@runCatching null
-        val hora = c.getHeaderField("Layer-Time-Actual") ?: ""
-        val bmp = BitmapFactory.decodeStream(c.inputStream) ?: return@runCatching null
-        // shortcut: cerca del borde del mosaico el cuadro se recorta; bastaría pedir también el vecino.
-        val px = ((xf - tx) * 256).toInt().coerceIn(3, 252)
-        val py = ((yf - ty) * 256).toInt().coerceIn(3, 252)
-        val argb = IntArray(49)
-        bmp.getPixels(argb, 0, 7, px - 3, py - 3, 7, 7)
-        Observacion(hora, topeMasFrio(argb))
-    } finally {
-        c.disconnect()
+    // «default» de GIBS va un cuadro (10 min) detrás del más nuevo ya publicado: se piden primero las horas recientes.
+    val base = (System.currentTimeMillis() / 1000 - 20 * 60).let { it - it % 600 }
+    for (tiempo in listOf(base, base - 600).map { java.time.Instant.ofEpochSecond(it).toString() } + "default") {
+        val c = URL("https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/$tiempo/" +
+            "GoogleMapsCompatible_Level6/6/$ty/$tx.png").openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        try {
+            if (c.responseCode != 200) continue
+            val hora = if (tiempo == "default") c.getHeaderField("Layer-Time-Actual") ?: "" else tiempo
+            val bmp = BitmapFactory.decodeStream(c.inputStream) ?: continue
+            // shortcut: cerca del borde del mosaico el cuadro se recorta; bastaría pedir también el vecino.
+            val px = ((xf - tx) * 256).toInt().coerceIn(RADIO, 255 - RADIO)
+            val py = ((yf - ty) * 256).toInt().coerceIn(RADIO, 255 - RADIO)
+            val argb = IntArray(LADO * LADO)
+            bmp.getPixels(argb, 0, LADO, px - RADIO, py - RADIO, LADO, LADO)
+            val encima = IntArray(49) { argb[(RADIO - 3 + it / 7) * LADO + RADIO - 3 + it % 7] } // ~17 km alrededor
+            val cerca = tormentaCerca(argb)
+            return@runCatching Observacion(hora, topeMasFrio(encima), cerca?.first, cerca?.second ?: "")
+        } finally {
+            c.disconnect()
+        }
     }
+    null
 }.getOrNull()
 
 // Visible de GOES-East (banda 2, ~1 km, cada 10 min): de día dice si sobre tu punto exacto hay nubes o sol, cosa que

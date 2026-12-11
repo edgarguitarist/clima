@@ -369,7 +369,7 @@ private fun Detalle(p: Pronostico, lugar: String, sat: Observacion?, aire: Aire?
         Text("${r(a.temp)}°", fontSize = 104.sp, fontWeight = FontWeight.Thin, lineHeight = 104.sp)
         Text(texto(a.codigo), fontSize = 21.sp, fontWeight = FontWeight.Medium)
         Text(
-            titular(p.cuartos, sat?.temp, p.modelo != null && esLluvia(p.modelo) && !esLluvia(a.codigo) && sat != null), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            titular(p.cuartos, sat, p.modelo != null && esLluvia(p.modelo) && !esLluvia(a.codigo) && sat != null), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
@@ -387,7 +387,7 @@ private fun Detalle(p: Pronostico, lugar: String, sat: Observacion?, aire: Aire?
             sat?.let {
                 val h = runCatching { java.time.Instant.parse(it.hora).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString().take(5) }.getOrDefault("")
                 val cielo = p.cobertura?.let { c -> "Sobre ti: ${textoCielo(c)} · " } ?: ""
-                "🛰️ $h · $cielo${textoSatelite(it.temp)}" to if ((it.temp ?: 0) <= -52) Color(0xFFFCA5A5) else Color.White.copy(alpha = .8f)
+                "🛰️ $h · $cielo${textoSatelite(it)}" to if (it.tormenta) Color(0xFFFCA5A5) else Color.White.copy(alpha = .8f)
             },
             p.estacion?.let {
                 val h = java.time.Instant.ofEpochSecond(it.obs).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString().take(5)
@@ -404,7 +404,7 @@ private fun Detalle(p: Pronostico, lugar: String, sat: Observacion?, aire: Aire?
     diaSel?.let { HojaDia(it, p.horas) { diaSel = null } }
 
     // Lo urgente sube: lluvia en camino, pleamar con lluvia o aire dañino van arriba; si no, el orden de siempre.
-    val vieneLluvia = p.cuartos.any { it.lluvia >= 0.1 || it.prob >= 40 } || (sat?.temp ?: 0) <= -52
+    val vieneLluvia = p.cuartos.any { it.lluvia >= 0.1 || it.prob >= 40 } || sat?.tormenta == true
     val mareaUrgente = marea != null && avisoMareaLluvia(marea, p.horas) != null
     val tarjetas = buildList<Pair<Int, @Composable () -> Unit>> {
         add(10 to { debajo() })

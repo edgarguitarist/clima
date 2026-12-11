@@ -32,7 +32,7 @@ private const val TRABAJO = "alerta_lluvia"
 private const val PAUSA_MS = 3 * 60 * 60 * 1000L
 
 /** Decide si hay que avisar: lluvia en la próxima hora o tormenta sobre el lugar. Función pura, sin Android. */
-fun debeAvisar(lugar: String, cuartos: List<Cuarto>, topeSatelite: Int?): Aviso? {
+fun debeAvisar(lugar: String, cuartos: List<Cuarto>, sat: Observacion?): Aviso? {
     val i = cuartos.take(4).indexOfFirst { it.lluvia >= 0.2 && it.prob >= 50 }
     if (i >= 0) {
         val q = cuartos[i]
@@ -40,7 +40,10 @@ fun debeAvisar(lugar: String, cuartos: List<Cuarto>, topeSatelite: Int?): Aviso?
         else "Lluvia en $lugar desde las ${q.hora.takeLast(5)} (≈ ${String.format(Locale("es"), "%.1f", q.lluvia * 4)} mm/h)"
         return Aviso("Aviso de lluvia", texto)
     }
-    if (topeSatelite != null && topeSatelite <= -52) return Aviso("Aviso de lluvia", "Tormenta sobre $lugar (satélite)")
+    if ((sat?.temp ?: 0) <= -52) return Aviso("Aviso de lluvia", "Tormenta sobre $lugar (satélite)")
+    if ((sat?.lluvia ?: 0.0) >= LLUVIA_MIN) return Aviso("Aviso de lluvia", "Llueve en $lugar según el satélite")
+    if ((sat?.rayos ?: 0) > 0) return Aviso("Aviso de lluvia", "Tormenta eléctrica sobre $lugar (rayos vistos por satélite)")
+    if (sat?.tormentaKm != null) return Aviso("Aviso de lluvia", "Tormenta a ${sat.tormentaKm} km de $lugar, al ${sat.rumbo} (satélite)")
     return null
 }
 
@@ -78,7 +81,7 @@ class AlertaLluvia(private val ctx: Context, params: WorkerParameters) : Corouti
             runCatching {
                 val pron = parsear(descargarPronostico(l.lat, l.lon))
                 val cuartos = pron.cuartos
-                val aviso = debeAvisar(l.nombre, cuartos, observarSatelite(l.lat, l.lon)?.temp)
+                val aviso = debeAvisar(l.nombre, cuartos, observarSatelite(l.lat, l.lon))
                 val clave = "ultimo_" + l.nombre
                 val ahora = System.currentTimeMillis()
                 if (aviso == null) {

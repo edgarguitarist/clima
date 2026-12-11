@@ -247,9 +247,15 @@ function imagen(valores, color) {
     {opacity: 0, attribution: 'Open-Meteo'});
 }
 
-const ultimaHoraIR = fetch(gibs('GOES-East_ABI_Band13_Clean_Infrared', 6, 'png').replace('{z}', 6).replace('{y}', 32).replace('{x}', 17))
-  .then(r => new Date(r.headers.get('layer-time-actual')).getTime())
-  .catch(() => Math.floor((Date.now() - 40 * 60e3) / 600e3) * 600e3);
+// «default» de GIBS va un cuadro (10 min) detrás del más nuevo ya publicado: se prueban primero las horas recientes.
+const cuadroIR = (t) => gibs('GOES-East_ABI_Band13_Clean_Infrared', 6, 'png', t).replace('{z}', 6).replace('{y}', 32).replace('{x}', 17);
+const ultimaHoraIR = (async () => {
+  const base = Math.floor((Date.now() - 20 * 60e3) / 600e3) * 600e3;
+  for (const t of [base, base - 600e3]) {
+    if ((await fetch(cuadroIR(new Date(t).toISOString().slice(0, 19) + 'Z')).catch(() => ({}))).ok) return t;
+  }
+  return new Date((await fetch(cuadroIR('default'))).headers.get('layer-time-actual')).getTime();
+})().catch(() => Math.floor((Date.now() - 40 * 60e3) / 600e3) * 600e3);
 const radar = fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json());
 
 Promise.allSettled([ultimaHoraIR, pedirPronostico(), radar]).then(([ir, pron, rv]) => {

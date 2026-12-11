@@ -11,7 +11,7 @@ class AlertaTest {
     private fun q(h: String, mm: Double, p: Int = 80) = Cuarto("2026-11-27T$h", mm, p)
     private val seco = listOf(q("15:00", 0.0), q("15:15", 0.0), q("15:30", 0.0), q("15:45", 0.0), q("16:00", 2.0))
 
-    @Test fun sinLluviaNiTormenta() = assertNull(debeAvisar("Durán", seco, -40))
+    @Test fun sinLluviaNiTormenta() = assertNull(debeAvisar("Durán", seco, Observacion("", -40)))
 
     @Test fun lluviaMasAdelante() {
         val c = listOf(q("15:00", 0.0), q("15:15", 0.0), q("15:30", 0.3), q("15:45", 0.0))
@@ -26,8 +26,11 @@ class AlertaTest {
     }
 
     @Test fun tormentaPorSatelite() {
-        assertEquals("Tormenta sobre Durán (satélite)", debeAvisar("Durán", seco, -52)?.texto)
-        assertNotNull(debeAvisar("Durán", emptyList(), -70))
+        assertEquals("Tormenta sobre Durán (satélite)", debeAvisar("Durán", seco, Observacion("", -52))?.texto)
+        assertEquals("Tormenta a 12 km de Durán, al norte (satélite)", debeAvisar("Durán", seco, Observacion("", null, 12, "norte"))?.texto)
+        assertNotNull(debeAvisar("Durán", emptyList(), Observacion("", -70)))
+        assertEquals("Tormenta eléctrica sobre Durán (rayos vistos por satélite)", debeAvisar("Durán", seco, Observacion("", null, rayos = 3))?.texto)
+        assertNull(debeAvisar("Durán", seco, Observacion("", null, rayos = 0, lluvia = 0.2)))
     }
 
     private val gye = ZoneId.of("America/Guayaquil")
