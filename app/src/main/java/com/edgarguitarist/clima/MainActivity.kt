@@ -138,6 +138,10 @@ private fun cacheLugares(ctx: Context) = ctx.getSharedPreferences("cache_lugares
 private fun cache(ctx: Context) = ctx.getSharedPreferences("cache", Context.MODE_PRIVATE)
 
 private fun leerCache(ctx: Context, e: Estado) {
+    // Los lugares van primero: en la primera apertura aún no hay pronóstico en caché y antes se quedaban sin cargar.
+    e.lugares = Lugares.leer(ctx)
+    val cl = cacheLugares(ctx)
+    e.lugares.forEach { l -> cl.getString(l.nombre, null)?.let { j -> runCatching { parsear(j) }.onSuccess { e.datosLugar[l.nombre] = it } } }
     val c = cache(ctx)
     val json = c.getString("json", null) ?: return
     runCatching { parsear(json) }.onSuccess {
@@ -146,9 +150,6 @@ private fun leerCache(ctx: Context, e: Estado) {
         e.lat = c.getFloat("lat", 0f).toDouble()
         e.lon = c.getFloat("lon", 0f).toDouble()
     }
-    e.lugares = Lugares.leer(ctx)
-    val cl = cacheLugares(ctx)
-    e.lugares.forEach { l -> cl.getString(l.nombre, null)?.let { j -> runCatching { parsear(j) }.onSuccess { e.datosLugar[l.nombre] = it } } }
 }
 
 /** Pronóstico y satélite de todos los lugares guardados, en paralelo. Un lugar que falla se queda con su caché. */
