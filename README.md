@@ -13,10 +13,15 @@ App de Android (Kotlin + Jetpack Compose, mismo stack que Lince) con el clima de
     infrarrojo GOES-East repintadas como lluvia. En el futuro, el modelo ECMWF (~9 km) de Open-Meteo en una malla de
     21×21 puntos cada 0,2° (±2°): se interpola el dato a ~2 km por píxel y se colorea cada píxel desde 1 mm/h, sin
     desenfoque. Una carga cuesta 441 consultas de Open-Meteo; se guarda 2 h.
+    **Nowcasting** para que no salte de lo observado al modelo: se mide hacia dónde se mueve la lluvia de NOAA
+    (comparando el último cuadro con el de 40 min antes), se la empuja con ese rumbo cada 20 min y se la funde con el
+    modelo, de todo lo observado al principio a nada a las 3 h.
   - **Viento** (apagado): flechas hacia donde va el viento, con su velocidad en km/h, del mismo pedido del pronóstico.
   - **Radar** (encendida): RainViewer, solo pasado. En Ecuador casi no hay radares públicos.
   - **Nubes**: foto del satélite GOES-East (GeoColor) en el pasado y nubosidad del modelo en el futuro.
-  - **Lluvia NASA** (IMERG): fija; más exacta pero con ~5 h de retraso. Muestra su hora y se desenfoca según el zoom.
+  - **Lluvia NASA** (IMERG): más exacta pero con ~5 h de retraso. Se anima con los cuadros del pasado, corrida ese
+    retraso (las 2 h que tiene más recientes, cada 30 min), muestra su hora junto a la del cuadro y se desenfoca
+    según el zoom. En el futuro no aparece: no es pronóstico.
 - Se actualiza sola cada 10 min y al volver a la app; también deslizando hacia abajo. Al abrir muestra al instante
   el último pronóstico guardado mientras baja el nuevo, y reintenta 3 veces si la red se cuelga.
 

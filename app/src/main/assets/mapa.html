@@ -17,7 +17,8 @@
     padding:6px 12px;font:13px system-ui,sans-serif;white-space:nowrap}
  button.on{background:#2563eb;border-color:#3b82f6;color:#fff}
  #pp{width:36px;height:36px;padding:0;border-radius:50%;background:#fff;color:#0b1220;font-size:14px;border:0;flex:none}
- #t{font-weight:600;font-variant-numeric:tabular-nums}
+ #t{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+ #st{white-space:nowrap}
  #st{color:#94a3b8;font-size:12px}
  #barra{flex:1;height:4px;background:rgba(255,255,255,.12);border-radius:2px;position:relative}
  #prog{position:absolute;left:0;top:0;bottom:0;background:#60a5fa;border-radius:2px}
@@ -38,7 +39,7 @@
   <div class="f">
     <button id="pp">❚❚</button>
     <div style="flex:1">
-      <div class="f"><span id="t">Cargando…</span><span id="st"></span></div>
+      <div class="f" style="flex-wrap:wrap;column-gap:6px;row-gap:0"><span id="t">Cargando…</span><span id="st"></span></div>
       <div class="f" style="margin-top:6px"><div id="barra"><div id="prog"></div><div id="marca"></div></div></div>
     </div>
   </div>
@@ -74,11 +75,11 @@ const gibs = (capa, nivel, ext, tiempo = 'default') =>
   `${GIBS}${capa}/default/${tiempo}/GoogleMapsCompatible_Level${nivel}/{z}/{y}/{x}.${ext}`;
 const horas = {}; // hora real de cada capa satelital (cabecera Layer-Time-Actual de GIBS)
 
-// Lluvia NASA (IMERG): buena estimación, pero llega con ~5 h de retraso y en celdas de ~10 km.
-// Se desenfoca en proporción a lo que mide una celda en pantalla, para que no se vean cuadros.
-const sat = L.tileLayer(gibs('IMERG_Precipitation_Rate_30min', 6, 'png'), {maxNativeZoom: 6, maxZoom: 12, opacity: .6});
-const suavizar = () => { const c = sat.getContainer(); if (c) c.style.filter = `blur(${Math.round(2 ** m.getZoom() * .071 * .45)}px)`; };
-sat.on('add', suavizar); m.on('zoomend', suavizar);
+// Lluvia NASA (IMERG): buena estimación, pero llega con ~5 h de retraso, cada 30 min y en celdas de ~10 km.
+// Se anima junto con los cuadros del pasado, corrida ese retraso (cargarNasa), y se desenfoca en proporción a lo que
+// mide una celda en pantalla, para que no se vean cuadros.
+const suavizarNasa = () => linea.forEach(c => { const k = c.nasa?.getContainer(); if (k) k.style.filter = `blur(${Math.round(2 ** m.getZoom() * .071 * .45)}px)`; });
+m.on('zoomend', suavizarNasa);
 fetch(gibs('IMERG_Precipitation_Rate_30min', 6, 'png').replace('{z}', 4).replace('{y}', 8).replace('{x}', 4))
   .then(r => { horas.sat = r.headers.get('layer-time-actual'); nota(); }).catch(() => {});
 
@@ -193,17 +194,20 @@ const ERR_TABLA = [];
 for (let k = 1; k < ERR_PUNTOS.length; k++) for (let f = 0; f < 1; f += .05)
   ERR_TABLA.push(ERR_PUNTOS[k - 1].map((v, j) => v + (ERR_PUNTOS[k][j] - v) * f));
 const cacheMM = new Map();
+function mmDeColor(r, g, b) {
+  const k = (r << 16) | (g << 8) | b;
+  let mm = cacheMM.get(k);
+  if (mm === undefined) {
+    let mejor = 1e9;
+    for (const p of ERR_TABLA) { const d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < mejor) { mejor = d; mm = p[3]; } }
+    cacheMM.set(k, mm);
+  }
+  return mm;
+}
 function repintarERR(px) {
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] < 10) continue;
-    const r = px[i], g = px[i + 1], b = px[i + 2], k = (r << 16) | (g << 8) | b;
-    let mm = cacheMM.get(k);
-    if (mm === undefined) {
-      let mejor = 1e9;
-      for (const p of ERR_TABLA) { const d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < mejor) { mejor = d; mm = p[3]; } }
-      cacheMM.set(k, mm);
-    }
-    const c = interp(ESC_MM, mm);
+    const c = interp(ESC_MM, mmDeColor(px[i], px[i + 1], px[i + 2]));
     if (!c) { px[i + 3] = 0; continue; }
     px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = c[3] * 255;
   }
@@ -221,8 +225,8 @@ const tiemposNOAA =fetch(RE + 'api/times?products=NOAA-ERR').then(r => r.json())
 // Cada cuadro tiene su capa de lluvia, de nubes y de radar; se muestra una sola a la vez.
 const PASO_PASADO = 20 * 60e3, PASADO = 2 * 3600e3, FUTURO = 12;
 let linea = [], ahora = 0, i = 0, play = true;
-const on = {lluvia: true, radar: true, nubes: false, viento: false};
-const OPACIDAD = {lluvia: .85, radar: .85, nubes: .45};
+const on = {lluvia: true, radar: true, nubes: false, viento: false, nasa: false};
+const OPACIDAD = {lluvia: .85, radar: .85, nubes: .45, nasa: .6};
 
 // Pronóstico de ECMWF IFS (9 km, el más fino que da Open-Meteo sobre Ecuador) en una malla de 21×21 puntos
 // cada 0,2° (±2° alrededor): 441 puntos, y Open-Meteo cuenta cada uno como una consulta (10 000 al día, 600 por minuto).
@@ -276,14 +280,20 @@ function enMalla(v, a, b) {
 }
 // Se interpola el DATO a ~1,8 km por píxel y recién ahí se colorea: el umbral corta en cada píxel y el borde queda
 // nítido como el del satélite. (Antes se coloreaban los 17×17 puntos y se ampliaba la imagen con blur: manchas.)
-const R = 256;
-function imagen(valores, color) {
+// Un «campo» es un Float32Array de R×R valores (mm/h o %), fila 0 al norte, sobre el mismo cuadro que la imagen.
+const R = 256, BORDE = PASO / 2, LADO = N * PASO; // la imagen cubre media celda más allá de la malla por cada lado
+function campoMalla(valores) {
+  const v = valores.map(n => n ?? 0), f = new Float32Array(R * R);
+  for (let py = 0; py < R; py++) for (let px = 0; px < R; px++)
+    f[py * R + px] = enMalla(v, (R - 1 - py + .5) / R * N - .5, (px + .5) / R * N - .5);
+  return f;
+}
+const imagen = (valores, color) => pintar(campoMalla(valores), color);
+function pintar(campo, color) {
   const cv = document.createElement('canvas'); cv.width = cv.height = R;
-  const x = cv.getContext('2d'), d = x.createImageData(R, R), v = valores.map(n => n ?? 0);
+  const x = cv.getContext('2d'), d = x.createImageData(R, R);
   for (let py = 0; py < R; py++) for (let px = 0; px < R; px++) {
-    // la imagen cubre media celda más allá de la malla por cada lado
-    const a = (R - 1 - py + .5) / R * N - .5, b = (px + .5) / R * N - .5;
-    const c = color(enMalla(v, a, b));
+    const c = color(campo[py * R + px]);
     if (!c) continue;
     // Bordes que se desvanecen en círculo, sin el corte recto donde termina la malla.
     const r = Math.hypot(px / R - .5, py / R - .5), f = Math.min(1, Math.max(0, (.5 - r) / .12));
@@ -292,10 +302,83 @@ function imagen(valores, color) {
     d.data[p] = c[0]; d.data[p + 1] = c[1]; d.data[p + 2] = c[2]; d.data[p + 3] = c[3] * 255 * f;
   }
   x.putImageData(d, 0, 0);
-  const borde = PASO / 2;
-  return L.imageOverlay(cv.toDataURL(), [[LAT - MEDIO - borde, LON - MEDIO - borde], [LAT + MEDIO + borde, LON + MEDIO + borde]],
+  return L.imageOverlay(cv.toDataURL(), [[LAT - MEDIO - BORDE, LON - MEDIO - BORDE], [LAT + MEDIO + BORDE, LON + MEDIO + BORDE]],
     {opacity: 0, attribution: 'Open-Meteo'});
 }
+
+// ── Nowcasting: las primeras horas no saltan de lo observado al modelo ──
+// El modelo pone las tormentas donde él cree; la lluvia de NOAA dice dónde están. Se mide hacia dónde se mueve la
+// lluvia observada (comparando dos cuadros de NOAA), se la empuja con ese rumbo y se la funde con el modelo: pesa
+// todo al principio y nada a las 3 h, que es más o menos lo que vive un aguacero.
+const FUNDIDO = 180; // min
+const dormir = (ms) => new Promise(r => setTimeout(r, ms));
+// Lluvia de NOAA (mm/h) de un cuadro, muestreada sobre el mismo cuadro que la imagen del pronóstico.
+async function campoNOAA(s) {
+  const z = 7, n = 256 * 2 ** z, X = (lon) => (lon + 180) / 360 * n;
+  const Y = (lat) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+  const norte = LAT + MEDIO + BORDE, oeste = LON - MEDIO - BORDE;
+  const x0 = Math.floor(X(oeste) / 256), x1 = Math.floor(X(oeste + LADO) / 256);
+  const y0 = Math.floor(Y(norte) / 256), y1 = Math.floor(Y(norte - LADO) / 256);
+  const cv = document.createElement('canvas'); cv.width = (x1 - x0 + 1) * 256; cv.height = (y1 - y0 + 1) * 256;
+  const ctx = cv.getContext('2d', {willReadFrequently: true}), tareas = [];
+  for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++)
+    tareas.push(fetch(`${RE}tiles/NOAA-ERR/${s.slice(0, 8)}/${s.slice(9)}/${z}/${tx}/${ty}.png`)
+      .then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b))
+      .then(img => img && ctx.drawImage(img, (tx - x0) * 256, (ty - y0) * 256)).catch(() => {})); // sin mosaico: sin lluvia
+  await Promise.all(tareas);
+  const px = ctx.getImageData(0, 0, cv.width, cv.height).data, f = new Float32Array(R * R);
+  for (let py = 0; py < R; py++) {
+    const gy = Math.floor(Y(norte - (py + .5) / R * LADO)) - y0 * 256;
+    for (let qx = 0; qx < R; qx++) {
+      const gx = Math.floor(X(oeste + (qx + .5) / R * LADO)) - x0 * 256, p = (gy * cv.width + gx) * 4;
+      if (px[p + 3] >= 10) f[py * R + qx] = mmDeColor(px[p], px[p + 1], px[p + 2]);
+    }
+  }
+  return suavizarCampo(f, 2);
+}
+// Promedio móvil de (2r+1)² píxeles: el dato de NOAA viene en bloques de ~4 km y sin esto se ven escalones.
+function suavizarCampo(f, r) {
+  const g = new Float32Array(R * R), h = new Float32Array(R * R), w = 2 * r + 1;
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    let s = 0; for (let k = -r; k <= r; k++) s += f[y * R + Math.min(R - 1, Math.max(0, x + k))]; g[y * R + x] = s / w;
+  }
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    let s = 0; for (let k = -r; k <= r; k++) s += g[Math.min(R - 1, Math.max(0, y + k)) * R + x]; h[y * R + x] = s / w;
+  }
+  return h;
+}
+// Desplazamiento (en píxeles del campo) que mejor lleva la lluvia de «antes» a la de «ahora»: se prueba cada corrimiento
+// sobre una versión reducida 4× (~7 km por celda) y gana el de menor diferencia donde llueve. {x:0,y:0} si no hay lluvia.
+function movimiento(antes, ahora) {
+  const K = 4, M = R / K, MAX = 8;
+  const baja = (f) => { const g = new Float32Array(M * M); for (let k = 0; k < R * R; k++) g[((k / R | 0) / K | 0) * M + ((k % R) / K | 0)] += f[k] / (K * K); return g; };
+  const A = baja(antes), B = baja(ahora);
+  const error = (dx, dy) => {
+    let s = 0, c = 0;
+    for (let y = MAX; y < M - MAX; y++) for (let x = MAX; x < M - MAX; x++) {
+      const b = B[y * M + x], a = A[(y - dy) * M + x - dx];
+      if (a < .5 && b < .5) continue;
+      s += Math.abs(b - a); c++;
+    }
+    return c < 15 ? Infinity : s / c;
+  };
+  let mejor = {x: 0, y: 0, e: error(0, 0)};
+  if (mejor.e === Infinity) return {x: 0, y: 0};
+  for (let dy = -MAX; dy <= MAX; dy++) for (let dx = -MAX; dx <= MAX; dx++) {
+    const e = error(dx, dy);
+    if (e < mejor.e) mejor = {x: dx * K, y: dy * K, e};
+  }
+  return mejor;
+}
+function desplazar(f, sx, sy) {
+  const g = new Float32Array(R * R), dx = Math.round(sx), dy = Math.round(sy);
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    const ox = x - dx, oy = y - dy;
+    if (ox >= 0 && ox < R && oy >= 0 && oy < R) g[y * R + x] = f[oy * R + ox];
+  }
+  return g;
+}
+const mezclar = (obs, mod, w) => mod.map((v, k) => w * obs[k] + (1 - w) * v);
 
 // «default» de GIBS va un cuadro (10 min) detrás del más nuevo ya publicado: se prueban primero las horas recientes.
 const cuadroIR = (t) => gibs('GOES-East_ABI_Band13_Clean_Infrared', 6, 'png', t).replace('{z}', 6).replace('{y}', 32).replace('{x}', 17);
@@ -308,10 +391,11 @@ const ultimaHoraIR = (async () => {
 })().catch(() => Math.floor((Date.now() - 40 * 60e3) / 600e3) * 600e3);
 const radar = fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json());
 
-Promise.allSettled([ultimaHoraIR, pedirPronostico(), radar, tiemposNOAA]).then(([ir, pron, rv, tn]) => {
+let t0 = 0; // hora del último cuadro observado
+Promise.allSettled([ultimaHoraIR, pedirPronostico(), radar, tiemposNOAA]).then(async ([ir, pron, rv, tn]) => {
   // Lluvia del pasado: la de NOAA donde hay cuadro; si no, el infrarrojo repintado.
   const errs = new Map((tn.value || []).map(s => [horaRE(s), s]));
-  const t0 = errs.size ? Math.min(ir.value, Math.max(...errs.keys())) : ir.value;
+  t0 = errs.size ? Math.min(ir.value, Math.max(...errs.keys())) : ir.value;
   for (let t = t0 - PASADO; t <= t0; t += PASO_PASADO) {
     const iso = new Date(t).toISOString().slice(0, 19) + 'Z', s = errs.get(t);
     linea.push({t, futuro: false, iso, noaa: !!s, lluvia: (s ? noaa(s) : tormentas(iso)).addTo(m)});
@@ -328,15 +412,44 @@ Promise.allSettled([ultimaHoraIR, pedirPronostico(), radar, tiemposNOAA]).then((
     }
   }
   if (pron.status === 'fulfilled') {
-    const d = pron.value;
+    const d = pron.value, camposHora = new Map();
+    const campoHora = (h) => camposHora.get(h) ?? camposHora.set(h, campoMalla(d.lluvia.map(p => p[h]))).get(h);
+    const horaCercana = (t) => d.t.reduce((k, s, j) => Math.abs(s * 1000 - t) < Math.abs(d.t[k] * 1000 - t) ? j : k, 0);
+    // El modelo en cualquier minuto: lineal entre sus dos horas.
+    const modeloEn = (t) => {
+      const h = d.t.findIndex(s => s * 1000 > t);
+      if (h <= 0) return campoHora(h < 0 ? d.t.length - 1 : 0);
+      const f = (t - d.t[h - 1] * 1000) / ((d.t[h] - d.t[h - 1]) * 1000);
+      return mezclar(campoHora(h), campoHora(h - 1), f);
+    };
+    // Lluvia observada ahora y su rumbo (entre el último cuadro de NOAA y el de 40 min antes; si no hay, el de 20).
+    let obs = null, vel = {x: 0, y: 0};
+    const ant = [40, 20].map(k => ({k, s: errs.get(t0 - k * 60e3)})).find(a => a.s);
+    if (errs.get(t0) && ant) {
+      const [f0, f1] = await Promise.race([Promise.all([campoNOAA(errs.get(t0)), campoNOAA(ant.s)]), dormir(15000).then(() => [])]);
+      if (f0 && f1) { const mv = movimiento(f1, f0); obs = f0; vel = {x: mv.x / ant.k, y: mv.y / ant.k}; }
+    }
+    const lluviaEn = (t) => {
+      const min = (t - t0) / 60e3, w = obs ? Math.max(0, 1 - min / FUNDIDO) : 0;
+      return w ? mezclar(desplazar(obs, vel.x * min, vel.y * min), modeloEn(t), w) : modeloEn(t);
+    };
+    const color = (v) => interp(ESC_MM, v);
+    // Cada 20 min mientras pesa lo observado; después, las horas del modelo.
+    if (obs) for (let min = 20; min <= 120; min += 20) {
+      const t = t0 + min * 60e3;
+      linea.push({t, futuro: true, h: horaCercana(t), mezcla: true, lluvia: pintar(lluviaEn(t), color).addTo(m)});
+    }
+    const desde = obs ? t0 + 130 * 60e3 : t0 + 10 * 60e3;
     d.t.forEach((s, h) => {
-      if (s * 1000 <= t0 + 10 * 60e3 || linea.length - ahora > FUTURO) return;
-      linea.push({t: s * 1000, futuro: true, h,
-        lluvia: imagen(d.lluvia.map(p => p[h]), v => interp(ESC_MM, v)).addTo(m)});
+      const t = s * 1000;
+      if (t <= desde || t > t0 + FUTURO * 3600e3) return;
+      linea.push({t, futuro: true, h, lluvia: pintar(lluviaEn(t), color).addTo(m)});
     });
+    horas.mezcla = !!obs;
     crearFlechas(d);
   }
   horas.pronostico = pron.status === 'fulfilled';
+  if (on.nasa) cargarNasa();
   i = ahora;
   mostrar();
   nota();
@@ -362,6 +475,21 @@ function cargarNubes() {
     }
     mostrar();
   });
+}
+
+// Lluvia NASA: cada cuadro del pasado muestra la de IMERG con el mismo desfase respecto de su último dato, de 30 en
+// 30 min (el último cuadro, su último dato; 2 h antes, el de 2 h antes). En el futuro no hay: no es pronóstico.
+function cargarNasa() {
+  if (!horas.sat || !linea.length || linea.some(c => c.nasa)) return;
+  const ult = new Date(horas.sat).getTime();
+  for (const c of linea) {
+    if (c.futuro) continue;
+    c.nasaT = ult - Math.round((t0 - c.t) / 1800e3) * 1800e3;
+    c.nasa = L.tileLayer(gibs('IMERG_Precipitation_Rate_30min', 6, 'png', new Date(c.nasaT).toISOString().slice(0, 19) + 'Z'),
+      {maxNativeZoom: 6, maxZoom: 12, opacity: 0, attribution: 'NASA GIBS'}).addTo(m);
+  }
+  suavizarNasa();
+  mostrar();
 }
 
 // Viento: una flecha por punto de la malla, creadas una sola vez; mostrar() solo las gira y les cambia el número.
@@ -408,15 +536,19 @@ m.on('zoomend', mostrarViento);
 
 function mostrar() {
   linea.forEach((c, k) => {
-    for (const capa of ['lluvia', 'radar', 'nubes']) c[capa]?.setOpacity(k === i && on[capa] ? OPACIDAD[capa] : 0);
+    for (const capa of ['lluvia', 'radar', 'nubes', 'nasa']) c[capa]?.setOpacity(k === i && on[capa] ? OPACIDAD[capa] : 0);
   });
   mostrarViento();
   const c = linea[i];
   if (!c) return;
-  const min = Math.round((Date.now() - c.t) / 60e3), h = Math.round((c.t - Date.now()) / 3600e3);
-  $('t').textContent = (c.futuro ? 'Pronóstico ' : 'Satélite ') + hhmm(new Date(c.t));
+  const min = Math.round((Date.now() - c.t) / 60e3);
+  $('t').textContent = (c.futuro ? 'Pronóstico ' : 'Satélite ') + hhmm(new Date(c.t)) +
+    (on.nasa && c.nasaT ? ' · NASA ' + hhmm(new Date(c.nasaT)) : '');
   const hace = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
-  $('st').textContent = c.futuro ? ` · en ${Math.max(h, 1)} h` : i === ahora ? ` · lo último (hace ${hace})` : ` · hace ${hace}`;
+  // Los primeros cuadros del pronóstico pueden caer antes de ahora: lo observado llega con ~30 min de retraso.
+  $('st').textContent = c.futuro ? (min >= 0 ? ' · estimado para ahora' : -min < 60 ? ` · en ${-min} min`
+      : ` · en ${Math.floor(-min / 60)} h` + (-min % 60 >= 10 && -min < 180 ? ` ${String(Math.round(-min % 60 / 10) * 10).padStart(2, '0')}` : ''))
+    : i === ahora ? ` · lo último (hace ${hace})` : ` · hace ${hace}`;
   $('prog').style.width = ((i + 1) / linea.length * 100) + '%';
   $('prog').style.background = c.futuro ? '#facc15' : '#60a5fa';
   $('marca').style.left = ((ahora + 1) / linea.length * 100) + '%';
@@ -431,19 +563,25 @@ $('pp').onclick = () => { play = !play; $('pp').textContent = play ? '❚❚' : 
 const boton = (id, capa, alPrender) => $(id).onclick = () => {
   on[capa] = !on[capa]; $(id).classList.toggle('on'); if (on[capa] && alPrender) alPrender(); mostrar(); nota();
 };
-boton('to', 'lluvia'); boton('ra', 'radar'); boton('nu', 'nubes', cargarNubes); boton('vi', 'viento');
-$('sa').onclick = () => { m.hasLayer(sat) ? m.removeLayer(sat) : sat.addTo(m); $('sa').classList.toggle('on'); nota(); };
+boton('to', 'lluvia'); boton('ra', 'radar'); boton('nu', 'nubes', cargarNubes); boton('vi', 'viento'); boton('sa', 'nasa', cargarNasa);
 
 function nota() {
   const h = (iso) => iso ? hhmm(new Date(iso)) : '…';
   const p = [];
   if (on.lluvia) p.push('Lluvia: hasta ahora, ' + (horas.noaa === false ? 'tormentas vistas por el satélite infrarrojo'
-    : 'la que estima NOAA por satélite') + '; después, la que pronostica el modelo ECMWF' +
+    : 'la que estima NOAA por satélite') + (horas.mezcla
+      ? '; después, esa misma lluvia avanzando con su rumbo, que se funde con el pronóstico del modelo ECMWF hasta las 3 h'
+      : '; después, la que pronostica el modelo ECMWF') +
     (horas.pronostico === false ? ' (pronóstico no disponible)' : ''));
   if (on.viento) p.push('Viento: pronóstico del modelo a 10 m, en km/h' + (horas.pronostico === false ? ' (no disponible)' : ''));
   if (on.radar) p.push('Radar: medido en tierra, solo pasado (casi no hay radares en Ecuador)');
   if (on.nubes) p.push('Nubes: foto del satélite y, después, nubosidad pronosticada');
-  if (m.hasLayer(sat)) p.push(`Lluvia NASA ${h(horas.sat)}: fija, más exacta pero con ~5 h de retraso`);
+  if (on.nasa) {
+    const ts = linea.filter(c => c.nasaT).map(c => c.nasaT);
+    p.push(ts.length ? `Lluvia NASA: más exacta pero llega con ~${Math.round((t0 - Math.max(...ts)) / 3600e3)} h de retraso; ` +
+      `la animación muestra de ${hhmm(new Date(Math.min(...ts)))} a ${hhmm(new Date(Math.max(...ts)))} y no tiene pronóstico`
+      : `Lluvia NASA ${h(horas.sat)}: cargando…`);
+  }
   $('nota').textContent = p.join(' · ');
 }
 nota();
