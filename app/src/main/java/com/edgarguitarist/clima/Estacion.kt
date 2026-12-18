@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 data class Estacion(
     val nombre: String, val obs: Long, val distKm: Double, val llueve: Boolean, val tiempo: String, val nubes: String,
     val temp: Double? = null, val rocio: Double? = null,
+    val lluviaMm: Double? = null, // solo las estaciones INAMHI: lluvia medida en la última hora
 )
 
 private val CERCA_KM = 20.0
@@ -58,6 +59,7 @@ fun codigoEstacion(e: Estacion): Int = when {
     e.nubes == "OVC" -> 3
     e.nubes == "BKN" || e.nubes == "SCT" -> 2
     e.nubes == "FEW" -> 1
+    e.nubes == "" -> 3 // INAMHI sin METAR: no mide nubes y, si el modelo daba lluvia, despejado sería inventar
     else -> 0
 }
 
@@ -103,6 +105,11 @@ fun corregir(a: Actual, cuartos: List<Cuarto>, e: Estacion?, cobertura: Double? 
 }
 
 fun textoEstacion(e: Estacion): String {
+    if (e.lluviaMm != null) {
+        val que = if (e.llueve) "%.1f mm en la última hora".format(e.lluviaMm) else "sin lluvia en la última hora"
+        val t = e.temp?.let { " · %.0f° medidos".format(it) } ?: ""
+        return "${e.nombre} (a %.0f km) · $que$t".format(e.distKm)
+    }
     val que = if (e.llueve) texto(codigoEstacion(e)).lowercase() else "sin lluvia"
     val t = e.temp?.let { " · %.0f° medidos".format(it) } ?: ""
     return "Aeropuerto de ${e.nombre} (a %.0f km) · $que$t".format(e.distKm)

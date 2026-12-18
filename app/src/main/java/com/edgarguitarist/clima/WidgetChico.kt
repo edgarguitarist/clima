@@ -1,10 +1,8 @@
 package com.edgarguitarist.clima
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,21 +49,20 @@ fun lluviaCorta(cuartos: List<Cuarto>, ahora: LocalDateTime): String {
 }
 
 internal fun pintarChico(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
+    if (ids.isEmpty()) return
     val v = RemoteViews(ctx.packageName, R.layout.widget_chico)
     val c = ctx.getSharedPreferences("cache", Context.MODE_PRIVATE)
     val p = try { c.getString("json", null)?.let { parsear(it) } } catch (_: Exception) { null }
     if (p != null) {
         val a = p.actual
+        v.setInt(R.id.raiz, "setBackgroundResource", fondoWidget(a.codigo, a.esDia))
         v.setTextViewText(R.id.lugar, c.getString("lugar", null) ?: "Clima")
         v.setTextViewText(R.id.temp, "${a.temp.roundToInt()}°")
-        v.setTextViewText(R.id.emoji, icono(a.codigo, a.esDia))
+        ponerIcono(v, R.id.icono, R.id.emoji, iconoBitmap(ctx, a.codigo, a.esDia, 46), a.codigo, a.esDia)
+        v.setTextViewText(R.id.condicion, texto(a.codigo))
         v.setTextViewText(R.id.lluvia, lluviaCorta(p.cuartos, LocalDateTime.now()))
-    } else {
-        v.setTextViewText(R.id.lluvia, "Abre Clima")
+        ponerActualizado(v, ctx)
     }
-    val abrir = PendingIntent.getActivity(
-        ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-    v.setOnClickPendingIntent(R.id.raiz, abrir)
+    v.setOnClickPendingIntent(R.id.raiz, abrirApp(ctx))
     manager.updateAppWidget(ids, v)
 }

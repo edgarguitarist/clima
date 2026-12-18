@@ -390,10 +390,15 @@ private fun Detalle(p: Pronostico, lugar: String, sat: Observacion?, aire: Aire?
                 val cielo = p.cobertura?.let { c -> "Sobre ti: ${textoCielo(c)} · " } ?: ""
                 "🛰️ $h · $cielo${textoSatelite(it)}" to if (it.tormenta) Color(0xFFFCA5A5) else Color.White.copy(alpha = .8f)
             },
+            p.inamhi?.let {
+                val h = java.time.Instant.ofEpochSecond(it.obs).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString().take(5)
+                "${if (it.llueve) "🌧️" else "📡"} $h · ${textoEstacion(it)}" to if (it.llueve) Celeste else Color.White.copy(alpha = .8f)
+            },
             p.estacion?.let {
                 val h = java.time.Instant.ofEpochSecond(it.obs).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString().take(5)
                 "✈️ $h · ${textoEstacion(it)}" to if (it.llueve) Celeste else Color.White.copy(alpha = .8f)
             },
+            p.oficial?.let { textoOficial(it, java.time.LocalDateTime.now()) }?.let { "📋 $it" to Color.White.copy(alpha = .8f) },
             p.modelo?.let { "El modelo daba «${texto(it).lowercase()}»: se corrigió con lo observado" to Color.White.copy(alpha = .5f) },
         )
         medido.forEach { (t, c) -> Text(t, color = c, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }

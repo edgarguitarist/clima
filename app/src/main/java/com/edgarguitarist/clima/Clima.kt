@@ -35,6 +35,7 @@ data class Pronostico(
     val actual: Actual, val cuartos: List<Cuarto>, val horas: List<Hora>, val dias: List<Dia>,
     val estacion: Estacion? = null, val modelo: Int? = null, // modelo: el código que daba el modelo si lo observado lo cambió
     val cobertura: Double? = null, val horaCielo: String? = null, // nubes sobre el punto según el visible del satélite
+    val inamhi: Estacion? = null, val oficial: JSONObject? = null, // estación INAMHI cercana y pronóstico oficial del día
 )
 
 private const val ACTUAL = "temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation," +
@@ -59,12 +60,14 @@ fun descargarPronostico(lat: Double, lon: Double): String {
             if (c.responseCode != 200) error("Open-Meteo respondió ${c.responseCode}")
             val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             // Lo observado viaja con el pronóstico, también a la caché, y se cruza al parsear.
-            val (est, cielo) = runBlocking(Dispatchers.IO) {
+            runBlocking(Dispatchers.IO) {
                 val e = async { observarEstacion(lat, lon) }; val v = async { observarCielo(lat, lon) }
-                e.await() to v.await()
+                val i = async { observarInamhi(lat, lon) }; val o = async { descargarOficial(lat, lon) }
+                e.await()?.let { j.put("estacion", it) }
+                v.await()?.let { j.put("cielo", it) }
+                i.await()?.let { j.put("inamhi", it) }
+                o.await()?.let { j.put("oficial", it) }
             }
-            est?.let { j.put("estacion", it) }
-            cielo?.let { j.put("cielo", it) }
             return j.toString()
         } catch (e: Exception) {
             ultimo = e
@@ -151,8 +154,9 @@ fun parsear(json: String): Pronostico {
     val est = j.optJSONObject("estacion")?.let(::leerEstacion)
     val cielo = j.optJSONObject("cielo")
     val cob = cielo?.optDouble("cobertura")?.takeUnless { it.isNaN() }
-    val (a2, c2, modelo) = corregir(actual, cuartos, est, cob)
-    return Pronostico(a2, c2, horas, dias, est, modelo, cob, cielo?.optString("hora"))
+    val inamhi = j.optJSONObject("inamhi")?.let(::leerInamhi)
+    val (a2, c2, modelo) = corregir(actual, cuartos, combinar(inamhi, est), cob)
+    return Pronostico(a2, c2, horas, dias, est, modelo, cob, cielo?.optString("hora"), inamhi, j.optJSONObject("oficial"))
 }
 
 // Códigos WMO que usa Open-Meteo
