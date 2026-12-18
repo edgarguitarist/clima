@@ -221,29 +221,34 @@ function interp(esc, v) {
   }
   return esc[esc.length - 1][1];
 }
-// Una imagen suave a partir de la cuadrícula: 17×17 píxeles, ampliada y desenfocada (los datos son de ~10 km).
+// Catmull-Rom: curva suave que pasa por los puntos (la bilineal deja rombos visibles en cada celda de la malla).
+const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+// Valor de la malla en una posición fraccionaria (a = fila desde el sur, b = columna desde el oeste).
+function enMalla(v, a, b) {
+  const a0 = Math.floor(a), b0 = Math.floor(b), q = (i, j) => v[Math.min(N - 1, Math.max(0, i)) * N + Math.min(N - 1, Math.max(0, j))];
+  const fila = (i) => cr(q(i, b0 - 1), q(i, b0), q(i, b0 + 1), q(i, b0 + 2), b - b0);
+  return Math.max(0, cr(fila(a0 - 1), fila(a0), fila(a0 + 1), fila(a0 + 2), a - a0));
+}
+// Se interpola el DATO a ~2,8 km por píxel y recién ahí se colorea: el umbral corta en cada píxel y el borde queda
+// nítido como el del satélite. (Antes se coloreaban los 17×17 puntos y se ampliaba la imagen con blur: manchas.)
+const R = 256;
 function imagen(valores, color) {
-  const chica = document.createElement('canvas'); chica.width = chica.height = N;
-  const x = chica.getContext('2d'), d = x.createImageData(N, N);
-  valores.forEach((v, k) => {
-    const c = color(v), a = Math.floor(k / N), b = k % N, p = ((N - 1 - a) * N + b) * 4; // fila 0 = norte
-    if (c) { d.data[p] = c[0]; d.data[p + 1] = c[1]; d.data[p + 2] = c[2]; d.data[p + 3] = c[3] * 255; }
-  });
+  const cv = document.createElement('canvas'); cv.width = cv.height = R;
+  const x = cv.getContext('2d'), d = x.createImageData(R, R), v = valores.map(n => n ?? 0);
+  for (let py = 0; py < R; py++) for (let px = 0; px < R; px++) {
+    // la imagen cubre media celda más allá de la malla por cada lado
+    const a = (R - 1 - py + .5) / R * N - .5, b = (px + .5) / R * N - .5;
+    const c = color(enMalla(v, a, b));
+    if (!c) continue;
+    // Bordes que se desvanecen en círculo, sin el corte recto donde termina la malla.
+    const r = Math.hypot(px / R - .5, py / R - .5), f = Math.min(1, Math.max(0, (.5 - r) / .12));
+    if (!f) continue;
+    const p = (py * R + px) * 4;
+    d.data[p] = c[0]; d.data[p + 1] = c[1]; d.data[p + 2] = c[2]; d.data[p + 3] = c[3] * 255 * f;
+  }
   x.putImageData(d, 0, 0);
-  const grande = document.createElement('canvas'); grande.width = grande.height = N * 16;
-  const g = grande.getContext('2d');
-  g.filter = 'blur(6px)';
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(chica, 0, 0, grande.width, grande.height);
-  // Bordes difuminados en círculo: sin el corte recto donde termina la cuadrícula.
-  const w = grande.width, borde0 = g.createRadialGradient(w / 2, w / 2, w * .3, w / 2, w / 2, w * .5);
-  borde0.addColorStop(0, '#000'); borde0.addColorStop(1, 'transparent');
-  g.filter = 'none';
-  g.globalCompositeOperation = 'destination-in';
-  g.fillStyle = borde0;
-  g.fillRect(0, 0, w, w);
   const borde = PASO / 2;
-  return L.imageOverlay(grande.toDataURL(), [[LAT - MEDIO - borde, LON - MEDIO - borde], [LAT + MEDIO + borde, LON + MEDIO + borde]],
+  return L.imageOverlay(cv.toDataURL(), [[LAT - MEDIO - borde, LON - MEDIO - borde], [LAT + MEDIO + borde, LON + MEDIO + borde]],
     {opacity: 0, attribution: 'Open-Meteo'});
 }
 
