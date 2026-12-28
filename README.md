@@ -59,6 +59,8 @@ App de Android (Kotlin + Jetpack Compose, mismo stack que Lince) con el clima de
   del mes) y alerta si una pleamar coincide con lluvia fuerte prevista, porque el agua no tiene por dónde salir. Fuente:
   predicción oficial de INOCAR para la estación Guayaquil-Río (Durán queda enfrente); si no responde, el modelo de
   Open-Meteo en el estuario, que no llega río adentro.
+- **Fase lunar** (en cualquier lugar, sin internet): fase de hoy y porcentaje iluminado, la siguiente fase y la próxima luna
+  llena con fecha y hora, y las ocho fases del ciclo con su fecha. Se calcula en el teléfono; error de pocos minutos.
 - **Widget** para la pantalla de inicio (4×2, redimensionable): fondo en degradado según el tiempo y si es de día o de
   noche, el ícono de la app, temperatura, sensación, máx/mín, la lluvia de las próximas 2 horas, las próximas 4-5 horas
   (se ocultan si el widget es bajo) y la hora en que llegaron los datos. Se refresca cada 30 min con la última ubicación que usó la app, y al abrirla. Y uno **chico
@@ -108,6 +110,7 @@ prefijo `CLIMA_`); si no, con la debug.
 | `Alerta.kt` | Aviso de lluvia en segundo plano |
 | `Aire.kt`, `ui/TarjetaAire.kt` | Calidad del aire |
 | `Marea.kt`, `PantallaMarea.kt` | Marea del río Guayas (INOCAR), aguaje y su gráfico |
+| `Luna.kt`, `PantallaLuna.kt` | Fase lunar: cálculo astronómico y su tarjeta |
 | `Widget.kt`, `WidgetChico.kt` | Widgets de pantalla de inicio (4×2 y 2×2) |
 | `DetalleHoraDia.kt` | Hojas de detalle de una hora o un día |
 | `Iconos.kt`, `assets/iconos/` | Íconos animados Meteocons (Lottie) |

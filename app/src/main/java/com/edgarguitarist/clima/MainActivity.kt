@@ -421,6 +421,7 @@ private fun Detalle(p: Pronostico, lugar: String, sat: Observacion?, aire: Aire?
             }
         })
         marea?.let { m -> add((if (mareaUrgente) 15 else 50) to { TarjetaMarea(m, p.horas) }) }
+        add(52 to { TarjetaLuna() })
         add(30 to { Tarjeta("🕒  Próximas 24 horas · toca una hora") { Horas(p.horas) { horaSel = it } } })
         add(40 to { Tarjeta("📅  Próximos 10 días · toca un día") { Dias(p.dias) { diaSel = it } } })
         aire?.let { ai -> add((if (ai.aqi > 100) 12 else 60) to { TarjetaAire(ai) }) }
@@ -474,7 +475,7 @@ private fun Chip(texto: String, color: Color) {
 }
 
 @Composable
-private fun Tarjeta(titulo: String, contenido: @Composable () -> Unit) {
+fun Tarjeta(titulo: String, contenido: @Composable () -> Unit) {
     Column(
         Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Vidrio)
             .border(1.dp, Borde, RoundedCornerShape(22.dp)).padding(16.dp),
